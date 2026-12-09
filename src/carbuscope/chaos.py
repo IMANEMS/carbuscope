@@ -41,10 +41,18 @@ def etat_source(stockage_chaos: Stockage, source: str) -> str:
     return lire_interrupteurs(stockage_chaos).get(source, "ok")
 
 
+def _est_une_explication(chemin: str) -> bool:
+    """Le mode d'emploi (LISEZ-MOI.txt) et les fichiers cachés ne sont pas des injections."""
+    nom = chemin.rsplit("/", 1)[-1]
+    return nom.upper().startswith("LISEZ-MOI") or nom.startswith(".") or nom == ""
+
+
 def fichier_injecte(stockage_chaos: Stockage, source: str) -> tuple[str, bytes] | None:
     """Renvoie le plus ancien fichier déposé dans chaos/<source>/, s'il y en a un."""
     candidats = [
-        c for c in stockage_chaos.lister(f"{source}/") if not c.startswith(f"{source}/traites/")
+        c
+        for c in stockage_chaos.lister(f"{source}/")
+        if not c.startswith(f"{source}/traites/") and not _est_une_explication(c)
     ]
     if not candidats:
         return None

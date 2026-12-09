@@ -74,3 +74,14 @@ def test_fichier_injecte_invalide_est_garde_et_signale(session, stockages):
     with pytest.raises(DonneesInvalides):
         executer(ConnecteurCarburants(session, MAINTENANT), brut, zone_chaos)
     assert len(brut.lister("carburants/")) == 1
+
+
+def test_le_lisez_moi_n_est_pas_une_injection(tmp_path):
+    from carbuscope.chaos import fichier_injecte
+    from carbuscope.stockage import StockageLocal
+
+    chaos = StockageLocal(tmp_path)
+    chaos.ecrire("carburants/LISEZ-MOI.txt", b"Deposez ici un faux fichier.", "text/plain", {})
+    assert fichier_injecte(chaos, "carburants") is None
+    chaos.ecrire("carburants/faux.zip", b"pas un zip", "application/zip", {})
+    assert fichier_injecte(chaos, "carburants")[0] == "carburants/faux.zip"
