@@ -149,6 +149,9 @@ nav.tabs a:focus-visible,button:focus-visible{outline:2px solid var(--s1);outlin
 .legend{display:flex;flex-wrap:wrap;gap:6px 16px;font-size:13px;color:var(--muted);margin-top:10px;align-items:center}
 .ramp{width:120px;height:8px;border-radius:4px;background:linear-gradient(90deg,#0f4a96,#519ced,#cce3fd)}
 .leaflet-container{font:inherit}
+.leaflet-tile-pane{filter:grayscale(.85) contrast(.95)}
+:root[data-mode=dark] .leaflet-tile-pane,:root:not([data-mode=light])[data-theme=dark] .leaflet-tile-pane{filter:grayscale(1) invert(1) brightness(.85) contrast(.9)}
+@media (prefers-color-scheme:dark){:root:not([data-mode=light]):not([data-theme=light]) .leaflet-tile-pane{filter:grayscale(1) invert(1) brightness(.85) contrast(.9)}}
 .sband{padding:18px 0 0}
 .search{display:flex;flex-direction:column;gap:6px}
 .search label{font-weight:700;font-size:15px}
@@ -173,7 +176,7 @@ nav.tabs a:focus-visible,button:focus-visible{outline:2px solid var(--s1);outlin
     </div>
     <div class="mapgrid">
       <div><div id="carte" role="img" aria-label="Carte des stations autour du dépôt"></div>
-        <div class="legend"><span>Moins cher</span><span class="ramp"></span><span>Plus cher</span><span>· Cercle : 5 km autour du dépôt</span></div></div>
+        <div class="legend"><span>Moins cher</span><span class="ramp"></span><span>Plus cher</span><span>· Cercle : zone de 5 km</span></div></div>
       <div><div class="small muted" id="rankInfo"></div><ol class="rank" id="rank"></ol></div>
     </div>
   </div></div>
@@ -353,7 +356,7 @@ function ligne(svg, tip, series, o = {}) {
 /* ---------- lecture des données ---------- */
 let D = null, carte = null, couche = null, fond = null, depotActif = 'GEN';
 const estSombre = () => { const r = document.documentElement.dataset, t = r.mode || r.theme; return t ? t === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches; };
-const urlFond = () => `https://{s}.basemaps.cartocdn.com/${estSombre() ? 'dark_all' : 'light_all'}/{z}/{x}/{y}{r}.png`;
+const urlFond = () => 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
 
 function fraicheur() {
   const src = list(D.sources).find(s => s.source === 'carburants');
@@ -456,7 +459,7 @@ function dessinerCarte(st, mn, mx, centre) {
   if (!window.L) { $('#carte').innerHTML = vide('La carte n\'a pas pu se charger.'); return; }
   if (!carte) {
     carte = L.map('carte', {scrollWheelZoom: false, attributionControl: true});
-    fond = L.tileLayer(urlFond(), {maxZoom: 18, attribution: '© OpenStreetMap, © CARTO'}).addTo(carte);
+    fond = L.tileLayer(urlFond(), {maxZoom: 19, attribution: '© OpenStreetMap'}).addTo(carte);
     couche = L.layerGroup().addTo(carte);
   }
   couche.clearLayers();
