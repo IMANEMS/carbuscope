@@ -1,4 +1,5 @@
--- Résumé : part des heures où le SLA a été respecté (7 derniers jours). Objectif : ≥ 95 %.
+-- Résumé : part des heures où le SLA a été respecté (7 derniers jours,
+-- depuis la mise en service). Objectif : ≥ 95 %.
 select
     count(*) as nb_heures,
     countif(sla_respecte) as nb_heures_ok,

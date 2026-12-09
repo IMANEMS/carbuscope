@@ -2,14 +2,26 @@
   Mesure du SLA de fraîcheur, heure par heure, sur les 7 derniers jours :
   à chaque heure, quel âge avait le prix le plus récent des carburants ?
   SLA respecté si l'âge est ≤ 45 minutes. Objectif : 95 % des heures.
+  On ne compte qu'à partir de la première collecte : les heures d'avant la mise
+  en service de la plateforme ne sont pas des retards.
 #}
-with heures as (
-    select heure
-    from unnest(generate_timestamp_array(
+with debut as (
+    select greatest(
         timestamp_trunc(timestamp_sub(current_timestamp(), interval 7 day), hour),
-        timestamp_trunc(current_timestamp(), hour),
-        interval 1 hour
-    )) as heure
+        timestamp_add(timestamp_trunc(min(collecte_utc), hour), interval 1 hour)
+    ) as premiere_heure
+    from {{ source('brut', 'lots_charges') }}
+    where source = 'carburants' and nb_lignes > 0
+),
+
+heures as (
+    select heure
+    from debut,
+        unnest(generate_timestamp_array(
+            debut.premiere_heure,
+            timestamp_trunc(current_timestamp(), hour),
+            interval 1 hour
+        )) as heure
 ),
 
 lots as (
