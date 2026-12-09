@@ -1,0 +1,30 @@
+# Secrets : ne jamais envoyer sur GitHub
+.env
+*.key
+credentials*.json
+service-account*.json
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+.pytest_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Données téléchargées en local (elles vont dans le cloud, pas sur GitHub)
+data/
+*.zip
+!exemples/*.zip
+
+# Mac
+.DS_Store
+
+# Fichiers générés
+build/
+*.egg-info/
+dbt/target/
+dbt/logs/
+dbt/.user.yml

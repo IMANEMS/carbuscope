@@ -1,0 +1,42 @@
+name: carbuscope
+version: "1.0.0"
+config-version: 2
+profile: carbuscope
+
+model-paths: ["models"]
+seed-paths: ["seeds"]
+test-paths: ["tests"]
+macro-paths: ["macros"]
+
+vars:
+  # Consommation de gazole de la flotte du client (Urbalivre), en litres par mois.
+  conso_mensuelle_litres: 9000
+  # Bornes d'un prix plausible à la pompe, en euros par litre.
+  prix_min: 0.5
+  prix_max: 5.0
+  # Au-delà, un prix est jugé trop ancien pour être montré au client.
+  age_max_jours: 7
+  # Rayon autour des dépôts (Q1), en km.
+  rayon_depots_km: 5
+
+models:
+  carbuscope:
+    nettoye:
+      +schema: nettoye
+      +materialized: table
+    metier:
+      +schema: metier
+      +materialized: table
+    supervision:
+      +schema: supervision
+      +materialized: table
+
+seeds:
+  carbuscope:
+    +schema: nettoye
+    produits:
+      +column_types:
+        code_produit: string
+        id_flux_carburants: string
+        code_eia: string
+        code_parent: string

@@ -1,0 +1,63 @@
+version: 2
+
+models:
+  - name: stg_prix_carburants
+    description: Prix à la pompe nettoyés (types, UTC, produit reconnu, prix plausible ou non).
+    data_tests:
+      - unicite_combinee:
+          arguments:
+            colonnes: [station_id, code_produit, maj_utc]
+    columns:
+      - name: station_id
+        data_tests: [not_null]
+      - name: code_produit
+        description: Code de la table de référence. Vide = produit inconnu (changement de format de la source ?).
+        data_tests:
+          - not_null:
+              config: {severity: warn}
+          - relationships:
+              arguments: {to: ref('produits'), field: code_produit}
+      - name: prix_eur_litre
+        data_tests: [not_null]
+      - name: maj_utc
+        data_tests: [not_null]
+      - name: prix_plausible
+        description: Vrai si le prix est entre prix_min et prix_max (variables du projet).
+
+  - name: stg_stations
+    description: Versions des stations (SCD2) ; coordonnées divisées par 100 000.
+    data_tests:
+      - unicite_combinee:
+          arguments:
+            colonnes: [station_id, valide_depuis]
+    columns:
+      - name: station_id
+        data_tests: [not_null]
+      - name: type_route
+        data_tests:
+          - accepted_values:
+              arguments: {values: ['Route', 'Autoroute']}
+
+  - name: stg_brent
+    columns:
+      - name: date_prix
+        data_tests: [unique, not_null]
+      - name: prix_usd_baril
+        data_tests: [not_null]
+
+  - name: stg_taux_change
+    columns:
+      - name: date_taux
+        data_tests: [unique, not_null]
+      - name: eur_pour_1_usd
+        data_tests: [not_null]
+
+  - name: brent_eur_litre
+    description: Brent converti en euros par litre (taux du jour, ou dernier taux connu).
+    columns:
+      - name: date_prix
+        data_tests: [unique, not_null]
+      - name: prix_eur_litre
+        data_tests:
+          - not_null:
+              config: {severity: warn}

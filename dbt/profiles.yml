@@ -1,0 +1,13 @@
+# Connexion à BigQuery. Aucun secret : dans Google Cloud, dbt utilise le compte de service.
+carbuscope:
+  target: prod
+  outputs:
+    prod:
+      type: bigquery
+      method: oauth
+      project: "{{ env_var('GCP_PROJECT_ID') }}"
+      dataset: nettoye
+      location: europe-west1
+      threads: 4
+      job_execution_timeout_seconds: 600
+      priority: interactive

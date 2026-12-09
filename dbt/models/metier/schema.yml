@@ -1,0 +1,86 @@
+version: 2
+
+models:
+  - name: fait_prix
+    description: >
+      Table de faits des prix. GRAIN : un prix publié par une source, pour un produit,
+      en un lieu, à un horodatage. Partitionnée par date_prix, regroupée par produit et station.
+    data_tests:
+      - unicite_combinee:
+          arguments:
+            colonnes: [code_source, code_produit, station_id, horodatage_utc]
+    columns:
+      - name: code_source
+        data_tests:
+          - relationships:
+              arguments: {to: ref('dim_source'), field: code_source}
+      - name: code_produit
+        data_tests:
+          - not_null
+          - relationships:
+              arguments: {to: ref('dim_produit'), field: code_produit}
+      - name: cle_station
+        data_tests:
+          - not_null:
+              config: {severity: warn}
+          - relationships:
+              arguments: {to: ref('dim_station'), field: cle_station}
+      - name: date_prix
+        data_tests:
+          - not_null
+          - relationships:
+              arguments: {to: ref('dim_temps'), field: date_jour}
+      - name: prix_eur_litre
+        description: Prix ramené en euros par litre, pour comparer pompe et Brent.
+
+  - name: dim_produit
+    description: Table de référence commune aux deux sources (rapprochement des produits).
+    columns:
+      - name: code_produit
+        data_tests: [unique, not_null]
+
+  - name: dim_station
+    description: Dimension lieu, historisée en SCD type 2 (une ligne par version d'une station).
+    columns:
+      - name: cle_station
+        data_tests: [unique, not_null]
+
+  - name: dim_temps
+    columns:
+      - name: date_jour
+        data_tests: [unique, not_null]
+
+  - name: dim_source
+    columns:
+      - name: code_source
+        data_tests: [unique, not_null]
+
+  - name: prix_courants
+    data_tests:
+      - unicite_combinee:
+          arguments:
+            colonnes: [station_id, code_produit]
+
+  - name: prix_journalier
+    description: Prix en vigueur à la fin de chaque jour (dernier prix connu propagé).
+    data_tests:
+      - unicite_combinee:
+          arguments:
+            colonnes: [station_id, code_produit, date_jour]
+
+  - name: ind_q1_stations_proches_depots
+    description: "Q1 – stations à moins de 5 km des dépôts, classées par prix du gazole."
+  - name: ind_q2_delai_repercussion
+    description: "Q2 – corrélation Brent / gazole selon le décalage en jours."
+  - name: ind_q3_ecart_autoroute
+    description: "Q3 – écart de prix autoroute / route sur 7 jours."
+  - name: ind_q4_jour_semaine
+    description: "Q4 – prix moyen du gazole par jour de la semaine (4 semaines)."
+  - name: ind_q5_variations_gazole
+    description: "Q5 – variation journalière, volatilité 30 j et z-score du gazole en Île-de-France."
+  - name: ind_q6_budget_mensuel
+    description: "Q6 – coût carburant estimé du mois et écart avec le mois précédent."
+  - name: ind_alerte_brent
+    description: "Alerte amont : Brent +5 % sur 5 jours ouvrés."
+  - name: ind_taux_rapprochement
+    description: "Part des prix à la pompe rapprochés du Brent."

@@ -1,0 +1,8 @@
+code_produit,libelle,id_flux_carburants,code_eia,code_parent,famille,unite_origine
+PETROLE_BRUT,Pétrole brut (Brent),,RBRTE,,Matière première,USD par baril
+GAZOLE,Gazole,1,,PETROLE_BRUT,Diesel,EUR par litre
+SP95,Sans plomb 95,2,,PETROLE_BRUT,Essence,EUR par litre
+E85,Superéthanol E85,3,,PETROLE_BRUT,Essence,EUR par litre
+GPLC,GPL carburant,4,,PETROLE_BRUT,Gaz,EUR par litre
+E10,Sans plomb 95-E10,5,,PETROLE_BRUT,Essence,EUR par litre
+SP98,Sans plomb 98,6,,PETROLE_BRUT,Essence,EUR par litre

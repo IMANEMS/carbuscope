@@ -1,0 +1,694 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CarbuScope · Pilotage carburant</title>
+<meta name="description" content="Tableau de bord stratégique de l'observatoire des prix du carburant CarbuScope pour une flotte de camionnettes diesel en Île-de-France. On y voit où faire le plein le moins cher près des dépôts sur une carte, le budget carburant du mois, le lien avec le pétrole Brent et la santé de la plateforme de données. Style panneau de prix de station-service, blanc, noir et jaune gazole.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;600;700;800&display=swap">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<style>
+/* VOICE  : bureau graphique d'un grand journal ; on dit la décision avant le chiffre.
+   IDEA   : le totem de prix d'une station-service, ses gros chiffres et sa pastille jaune gazole.
+   PICTURE: le totem « où faire le plein aujourd'hui » + la carte des stations autour des 2 dépôts.
+   COLOUR : blanc, noir, plans béton #ececea, jaune gazole #ffd400 sur un seul élément (le meilleur prix).
+   TYPE   : Hanken Grotesk partout, chiffres tabulaires. LAYOUT : barre d'onglets, bandes pleine largeur. */
+:root{color-scheme:light dark;
+ --bg:light-dark(#ffffff,#161615);--ink:light-dark(#141414,#f1f1ed);--muted:light-dark(#5b5b56,#a5a59e);
+ --plane:light-dark(#efefec,#222220);--line:light-dark(#d6d6d1,#3a3a37);--card:light-dark(#ffffff,#1d1d1b);
+ --bar:light-dark(#141414,#0b0b0a);--on-bar:#f1f1ed;--yellow:#ffd400;--on-yellow:#141414;--s1:light-dark(#257de0,#338ced);--s2:light-dark(#f47230,#e76624);
+ --good:light-dark(#0a8a1d,#0aac23);--warn:light-dark(#b97a00,#fbb315);--crit:light-dark(#d23233,#eb6263)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+:root[data-mode=light]{color-scheme:light!important}:root[data-mode=dark]{color-scheme:dark!important}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Hanken Grotesk",system-ui,-apple-system,"Segoe UI",sans-serif;overflow-x:clip;font-variant-numeric:tabular-nums}
+h1,h2,h3{line-height:1.08;text-wrap:balance;margin:0;font-weight:700}
+h2{font-size:clamp(24px,3vw,32px);letter-spacing:-.01em}h3{font-size:17px}
+.wrap{max-width:1240px;margin:0 auto;padding:0 max(4vw,16px)}
+.muted{color:var(--muted)}.small{font-size:14px}.nowrap{white-space:nowrap}
+.fig{position:relative;min-height:260px}.fig:has(.empty){min-height:0}.fig>svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
+.scroll{overflow-x:auto}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+.top{background:var(--bar);color:var(--on-bar)}
+.top .wrap{display:flex;flex-wrap:wrap;align-items:center;gap:10px 24px;padding-block:14px}
+.brand{display:flex;align-items:center;gap:10px;font-weight:800;font-size:19px;letter-spacing:-.01em}
+.brand i{width:28px;height:28px;border-radius:6px;background:var(--yellow);display:grid;place-items:center}
+.brand small{font-weight:500;font-size:14px;opacity:.7}
+.theme{display:inline-flex;border:1px solid #ffffff38;border-radius:999px;padding:3px;gap:2px}
+.theme button{font:inherit;font-size:14px;font-weight:600;display:inline-flex;align-items:center;gap:6px;min-height:36px;padding:4px 12px;border:0;border-radius:999px;background:none;color:var(--on-bar);cursor:pointer;opacity:.75}
+.theme button[aria-pressed=true]{background:var(--yellow);color:#141414;opacity:1}.theme button:hover{opacity:1}.theme svg{flex:none}
+@media(max-width:600px){.brand{flex:1}.theme span{display:none}.theme button{padding:4px 10px}.fresh{order:3;margin-inline-start:0;width:100%;white-space:normal}}
+.fresh{margin-inline-start:auto;display:flex;align-items:center;gap:8px;font-size:14px;white-space:nowrap}
+.dot{width:10px;height:10px;border-radius:50%;background:var(--muted);flex:none}
+.dot.ok{background:#0aac23}.dot.warn{background:#fbb315}.dot.ko{background:#eb6263}
+nav.tabs{background:var(--bar);border-top:1px solid #ffffff1f;border-bottom:1px solid var(--line)}
+nav.tabs .wrap{display:flex;gap:4px;overflow-x:auto}
+nav.tabs a{flex:none;color:var(--on-bar);opacity:.7;text-decoration:none;padding:12px 14px;min-height:44px;font-weight:600;font-size:15px;border-bottom:3px solid transparent}
+nav.tabs a[aria-current=page]{opacity:1;border-color:var(--yellow)}
+nav.tabs a:focus-visible,button:focus-visible{outline:2px solid var(--s1);outline-offset:2px}
+.preview{background:var(--plane);font-size:13px;color:var(--muted);text-align:center;padding:6px 16px}
+</style>
+<header class="top">
+  <div class="wrap">
+    <div class="brand"><i aria-hidden="true"><svg width="16" height="18" viewBox="0 0 16 18"><path d="M2 17V3a2 2 0 0 1 2-2h5a2 2 0 0 1 2 2v14H2Zm2-10h5V3H4v4Zm8-3 2.5 2.5V14a1 1 0 0 1-2 0v-3H11" fill="none" stroke="#141414" stroke-width="1.8" stroke-linejoin="round"/></svg></i>CarbuScope <small id="client">· Urbalivre</small></div>
+    <div class="fresh" id="fresh"><span class="dot"></span><span>Chargement des données…</span></div>
+    <div class="theme" role="group" aria-label="Apparence">
+      <button type="button" data-m="light" aria-pressed="false" aria-label="Mode clair"><svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4.5" fill="currentColor"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9 7 7M17 17l2.1 2.1M4.9 19.1 7 17M17 7l2.1-2.1" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg><span>Clair</span></button>
+      <button type="button" data-m="dark" aria-pressed="false" aria-label="Mode sombre"><svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5Z" fill="currentColor"/></svg><span>Sombre</span></button>
+    </div>
+  </div>
+</header>
+<nav class="tabs" aria-label="Vues du tableau de bord"><div class="wrap">
+  <a href="#pilotage" data-v="pilotage">Où faire le plein</a>
+  <a href="#budget" data-v="budget">Budget et tendances</a>
+  <a href="#petrole" data-v="petrole">Pétrole et pompe</a>
+  <a href="#sante" data-v="sante">Santé de la plateforme</a>
+</div></nav>
+<div class="preview" id="previewNote" hidden></div>
+
+<style>
+.view{display:none}.view.on{display:block}
+.band{padding:clamp(24px,3.5vw,48px) 0}.band.plane{background:var(--plane)}
+.head{display:flex;flex-wrap:wrap;align-items:end;justify-content:space-between;gap:8px 24px;margin-bottom:20px}
+.head p{margin:6px 0 0;max-width:68ch}
+.hero{display:grid;grid-template-columns:minmax(0,1.05fr) minmax(0,1fr);gap:clamp(20px,3vw,40px);align-items:stretch}
+.totem{background:var(--card);border:2px solid var(--ink);border-radius:14px;padding:22px 24px;display:flex;flex-direction:column;gap:14px}
+.totem .lab{display:inline-flex;align-items:center;gap:8px;font-weight:700;font-size:14px}
+.chip{background:var(--yellow);color:var(--on-yellow);border-radius:999px;padding:2px 10px;font-weight:800;font-size:13px}
+.totem h1{font-size:clamp(28px,3.4vw,40px)}
+.price{display:flex;align-items:baseline;gap:6px;font-weight:800;font-size:clamp(56px,8vw,88px);line-height:.95;letter-spacing:-.03em}
+.price small{font-size:22px;font-weight:600;letter-spacing:0}
+.pair{display:grid;grid-template-columns:1fr 1fr;gap:12px;border-top:1px solid var(--line);padding-top:14px}
+.pair b{display:block;font-size:22px;letter-spacing:-.01em}
+.depots{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.dep{border:1px solid var(--line);border-radius:10px;padding:10px 12px}
+.dep b{font-size:20px}
+.kpis{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.kpi{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px 18px;display:flex;flex-direction:column;gap:4px;justify-content:space-between}
+.kpi .l{flex:1}
+.kpi .v{font-size:clamp(26px,3vw,34px);font-weight:800;letter-spacing:-.02em;line-height:1.1}
+.kpi .d{font-size:14px;color:var(--muted)}
+.up{color:var(--crit)}.down{color:var(--good)}
+@media(max-width:860px){.hero{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:420px){.kpis,.depots,.pair{grid-template-columns:minmax(0,1fr)}}
+</style>
+<main>
+<section class="view" id="v-pilotage">
+  <div class="band sband"><div class="wrap">
+    <form class="search" role="search" onsubmit="return false">
+      <label for="cherche">Vous êtes en tournée ? Cherchez une ville ou un code postal</label>
+      <div class="sbox">
+        <div class="sfield"><svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="m15.5 15.5 5 5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+          <input id="cherche" type="search" autocomplete="off" placeholder="Ex. Le Bourget, Saint-Denis, 93350" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="suggest">
+          <button type="button" id="effacer" hidden aria-label="Effacer la recherche">×</button>
+          <ul id="suggest" role="listbox" hidden></ul></div>
+        <select id="produit" aria-label="Carburant"><option value="GAZOLE">Gazole</option><option value="E10">SP95-E10</option><option value="SP95">SP95</option><option value="SP98">SP98</option><option value="E85">E85</option><option value="GPLC">GPLc</option></select>
+      </div>
+      <div class="small muted" id="chercheEtat" aria-live="polite"></div>
+    </form>
+  </div></div>
+  <div class="band"><div class="wrap">
+    <div class="hero">
+      <div class="totem" aria-live="polite">
+        <span class="lab"><span class="chip">Gazole</span> Recommandation du jour</span>
+        <h1 id="recoTitre">Chargement…</h1>
+        <div class="price" id="recoPrix">—</div>
+        <div class="muted" id="recoLieu"></div>
+        <div class="pair">
+          <div><span class="small muted">Économie sur un plein</span><b id="recoPlein">—</b></div>
+          <div><span class="small muted">Si toute la flotte suit, par mois</span><b id="recoMois">—</b></div>
+        </div>
+        <div class="depots" id="recoDepots"></div>
+      </div>
+      <div class="kpis" id="kpis"></div>
+    </div>
+  </div></div>
+
+<style>
+.mapgrid{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);gap:20px}
+#carte{height:520px;border-radius:12px;border:1px solid var(--line);background:var(--plane);z-index:0}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:999px;padding:3px;background:var(--card)}
+.seg button{font:inherit;font-size:15px;font-weight:600;border:0;background:none;color:var(--ink);border-radius:999px;padding:8px 14px;min-height:40px;cursor:pointer}
+.seg button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+.rank{list-style:none;margin:12px 0 0;padding:0;display:flex;flex-direction:column;max-height:470px;overflow:auto;border-top:1px solid var(--line)}
+.rank li{display:grid;grid-template-columns:30px minmax(0,1fr) auto;gap:4px 10px;align-items:center;padding:10px 6px;border-bottom:1px solid var(--line);cursor:pointer}
+.rank li:hover,.rank li:focus-visible{background:var(--plane);outline:none}
+.rank .n{font-weight:800;font-size:15px;text-align:center;border-radius:6px;padding:2px 0}
+.rank li.best .n{background:var(--yellow);color:var(--on-yellow)}
+.rank .p{font-weight:800;font-size:18px;text-align:right;white-space:nowrap}
+.rank .meta{font-size:13px;color:var(--muted);grid-column:2/4;display:flex;flex-wrap:wrap;gap:2px 12px}
+.bar{height:6px;border-radius:3px;background:var(--plane);grid-column:2/4;overflow:hidden}
+.bar i{display:block;height:100%;background:var(--s1);border-radius:3px}
+.tag{font-size:12px;font-weight:700;border:1px solid var(--line);border-radius:4px;padding:0 6px}
+.legend{display:flex;flex-wrap:wrap;gap:6px 16px;font-size:13px;color:var(--muted);margin-top:10px;align-items:center}
+.ramp{width:120px;height:8px;border-radius:4px;background:linear-gradient(90deg,#0f4a96,#519ced,#cce3fd)}
+.leaflet-container{font:inherit}
+.sband{padding:18px 0 0}
+.search{display:flex;flex-direction:column;gap:6px}
+.search label{font-weight:700;font-size:15px}
+.sbox{display:flex;gap:10px;flex-wrap:wrap}
+.sfield{position:relative;flex:1 1 320px;display:flex;align-items:center;gap:8px;background:var(--card);border:2px solid var(--ink);border-radius:12px;padding:0 10px 0 14px}
+.sfield:focus-within{box-shadow:0 0 0 3px color-mix(in srgb,var(--yellow) 70%,transparent)}
+.sfield input{flex:1;font:inherit;font-size:16px;border:0;background:none;color:var(--ink);min-height:48px;outline:none}
+.sfield input::-webkit-search-cancel-button{display:none}
+#effacer{font:inherit;font-size:22px;line-height:1;border:0;background:var(--plane);color:var(--ink);border-radius:50%;width:32px;height:32px;cursor:pointer}
+#produit{font:inherit;font-size:16px;min-height:52px;border:1px solid var(--line);border-radius:12px;background:var(--card);color:var(--ink);padding:0 12px}
+#suggest{position:absolute;left:-2px;right:-2px;top:calc(100% + 6px);margin:0;padding:6px;list-style:none;background:var(--card);border:1px solid var(--line);border-radius:12px;box-shadow:0 12px 32px #0003;z-index:1000;max-height:340px;overflow:auto}
+#suggest li{display:flex;gap:8px;align-items:baseline;padding:10px 12px;border-radius:8px;cursor:pointer}
+#suggest li .small{margin-left:auto}
+#suggest li:hover,#suggest li[aria-selected=true]{background:var(--plane)}
+@media(max-width:860px){.mapgrid{grid-template-columns:minmax(0,1fr)}#carte{height:380px}}
+</style>
+  <div class="band plane"><div class="wrap">
+    <div class="head">
+      <div><h2 id="q1Titre" style="scroll-margin-top:16px">Les stations les moins chères à moins de 5 km des dépôts</h2>
+      <p class="muted" id="q1Sous">Prix du gazole publiés il y a moins de 7 jours, classés du moins cher au plus cher. Question Q1, mise à jour toutes les 15 minutes.</p></div>
+      <div class="seg" role="group" aria-label="Choisir le dépôt"><button data-d="GEN" aria-pressed="true">Gennevilliers</button><button data-d="RUN" aria-pressed="false">Rungis</button></div>
+    </div>
+    <div class="mapgrid">
+      <div><div id="carte" role="img" aria-label="Carte des stations autour du dépôt"></div>
+        <div class="legend"><span>Moins cher</span><span class="ramp"></span><span>Plus cher</span><span>· Cercle : 5 km autour du dépôt</span></div></div>
+      <div><div class="small muted" id="rankInfo"></div><ol class="rank" id="rank"></ol></div>
+    </div>
+  </div></div>
+
+<style>
+.alerts{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px}
+.alert{border:1px solid var(--line);border-radius:12px;padding:16px 18px;display:grid;grid-template-columns:28px minmax(0,1fr);gap:4px 12px;background:var(--card)}
+.alert svg{grid-row:1/3}.alert b{font-size:16px}.alert p{margin:0;font-size:15px;color:var(--muted)}
+</style>
+  <div class="band"><div class="wrap">
+    <div class="head"><div><h2>Alertes pour le client</h2><p class="muted">Alertes métier : hausse du pétrole (5 % ou plus sur 5 jours ouvrés) et variation anormale du gazole (plus de 3 fois la variation habituelle).</p></div></div>
+    <div class="alerts" id="alertes"></div>
+  </div></div>
+</section>
+
+<style>
+.grid2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px}
+.panel{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:20px 22px;display:flex;flex-direction:column;gap:12px}
+.panel .big{font-size:clamp(34px,4.5vw,52px);font-weight:800;letter-spacing:-.03em;line-height:1}
+.empty{border:1px dashed var(--line);border-radius:10px;padding:16px;font-size:15px;color:var(--muted)}
+.prog{height:8px;background:var(--plane);border-radius:4px;overflow:hidden;margin-top:8px}.prog i{display:block;height:100%;background:var(--ink)}
+.hbars{display:flex;flex-direction:column;gap:8px}
+.hb{display:grid;grid-template-columns:minmax(110px,220px) minmax(0,1fr) 104px;gap:10px;align-items:center;font-size:15px}
+.hb .t{height:22px;background:var(--plane);border-radius:0 4px 4px 0;position:relative}
+.hb .t i{position:absolute;inset:0 auto 0 0;background:var(--s1);border-radius:0 4px 4px 0}
+.hb.best .t i{background:var(--ink)}
+.q4vide{display:flex;align-items:center;padding-left:10px;font-size:13px;color:var(--muted);border:1px dashed var(--line);background:none!important}
+.q4best{position:absolute;inset:0;display:flex;align-items:center;padding-left:10px;background:var(--yellow);color:#141414;font-size:13px;font-weight:700;border-radius:0 4px 4px 0}.hb .v{text-align:right;font-weight:700;white-space:nowrap}
+.cols{display:flex;align-items:end;gap:8px;height:220px;padding-top:24px}
+.col{flex:1;display:flex;flex-direction:column;align-items:center;gap:6px;height:100%;justify-content:end;font-size:13px}
+.col i{width:100%;max-width:56px;background:var(--s1);border-radius:4px 4px 0 0;position:relative}
+.col i.no{background:repeating-linear-gradient(45deg,var(--plane) 0 6px,transparent 6px 12px);border:1px dashed var(--line);border-bottom:0}
+.col.best i{background:var(--ink)}.col span{font-weight:700;white-space:nowrap}
+.db{display:grid;grid-template-columns:70px minmax(0,1fr) 92px;gap:10px;align-items:center;font-size:15px;padding:6px 0;border-bottom:1px solid var(--line)}
+.db .tr{position:relative;height:20px}.db .tr::before{content:"";position:absolute;left:0;right:0;top:9px;height:2px;background:var(--plane)}
+.db .seg2{position:absolute;top:8px;height:4px;background:var(--line);border-radius:2px}
+.db .pt{position:absolute;top:3px;width:14px;height:14px;border-radius:50%;margin-left:-7px;border:2px solid var(--card)}
+.db .v{text-align:right;font-weight:700;white-space:nowrap}
+.key{display:inline-flex;align-items:center;gap:6px;font-size:13px;color:var(--muted)}.key i{width:12px;height:12px;border-radius:50%;display:inline-block}
+.tip{position:absolute;pointer-events:none;background:var(--ink);color:var(--bg);font-size:13px;padding:6px 9px;border-radius:6px;white-space:nowrap;transform:translate(-50%,-115%);opacity:0;transition:opacity .12s;z-index:5}
+@media(max-width:860px){.grid2{grid-template-columns:minmax(0,1fr)}}
+</style>
+<section class="view" id="v-budget">
+  <div class="band"><div class="wrap">
+    <div class="head"><div><h2 id="budTitre">Budget carburant du mois</h2><p class="muted">Prix moyen du gazole en Île-de-France × consommation de la flotte (<span id="conso">9 000</span> litres par mois). Question Q6.</p></div></div>
+    <div class="grid2">
+      <div class="panel"><span class="muted small">Coût estimé du mois en cours</span><div class="big" id="budMois">—</div><div id="budEcart" class="small"></div><div class="fig" style="min-height:200px"><svg id="figBudget"></svg></div></div>
+      <div class="panel"><span class="muted small">Économie possible en choisissant les stations du classement</span><div class="big" id="budEco">—</div><div id="budEcoTxt" class="small muted"></div>
+        <div class="hbars" id="budCompare"></div></div>
+    </div>
+  </div></div>
+  <div class="band plane"><div class="wrap">
+    <div class="head"><div><h2>Le gazole monte-t-il de façon anormale ?</h2><p class="muted">Prix moyen par jour en Île-de-France. Un point rouge = variation de plus de 3 fois la variation habituelle des 30 derniers jours. Question Q5.</p></div></div>
+    <div class="panel"><div class="fig" id="boxQ5"><svg id="figQ5"></svg><div class="tip" id="tipQ5"></div></div></div>
+  </div></div>
+  <div class="band"><div class="wrap grid2">
+    <div class="panel"><h3>Quel jour faire le plein ?</h3><p class="muted small" style="margin:0">Prix moyen du gazole en Île-de-France par jour de la semaine, 4 dernières semaines, jours fériés exclus. Q4.</p><div id="q4"></div></div>
+    <div class="panel"><h3>Le surcoût de l'autoroute</h3><p class="muted small" style="margin:0">Prix moyen sur 7 jours, stations d'autoroute et stations de route. Q3.</p>
+      <div><span class="key"><i style="background:var(--s1)"></i>Route</span>&nbsp;&nbsp;<span class="key"><i style="background:var(--s2)"></i>Autoroute</span></div>
+      <div id="q3"></div><div class="small" id="q3Txt"></div></div>
+  </div></div>
+  <div class="band plane"><div class="wrap">
+    <div class="head"><div><h2>Le gazole par département d'Île-de-France</h2><p class="muted">Prix moyen actuel du gazole. Utile pour choisir où ravitailler pendant les tournées.</p></div></div>
+    <div class="panel"><div class="hbars" id="deps"></div></div>
+  </div></div>
+</section>
+
+<section class="view" id="v-petrole">
+  <div class="band"><div class="wrap">
+    <div class="head"><div><h2 id="petTitre">Le pétrole brut, en euros par litre</h2><p class="muted">Le Brent est publié en dollars par baril. On le convertit chaque jour : taux BCE du jour, 1 baril = 159 litres. Sources : EIA et Frankfurter. Point rouge = jour d'alerte (hausse de 5 % ou plus en 5 jours ouvrés).</p></div></div>
+    <div class="grid2">
+      <div class="panel"><div class="fig" id="boxBrent"><svg id="figBrent"></svg><div class="tip" id="tipBrent"></div></div></div>
+      <div class="panel"><h3>Ce qu'il y a dans un litre de gazole</h3><p class="muted small" style="margin:0">Part du pétrole brut dans le prix moyen payé à la pompe en Île-de-France.</p>
+        <div id="decomp"></div></div>
+    </div>
+  </div></div>
+  <div class="band plane"><div class="wrap grid2">
+    <div class="panel"><h3>Combien de jours avant que la pompe suive le pétrole ?</h3><p class="muted small" style="margin:0">Corrélation entre le Brent au jour J et le gazole au jour J + n. Le délai le plus fort est mis en évidence. Q2.</p><div id="q2"></div></div>
+    <div class="panel"><h3>Rapprochement des deux sources de prix</h3><p class="muted small" style="margin:0">Part des prix à la pompe reliés à un prix du Brent du même jour grâce à la table de référence commune.</p><div id="rappro"></div></div>
+  </div></div>
+</section>
+
+<style>
+table{width:100%;border-collapse:collapse;font-size:15px}
+th,td{text-align:left;padding:10px 8px;border-bottom:1px solid var(--line)}th{font-size:13px;color:var(--muted);font-weight:600}
+td.r,th.r{text-align:right}
+.st{display:inline-flex;align-items:center;gap:6px;font-weight:700;white-space:nowrap}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;color:var(--muted)}}
+</style>
+<section class="view" id="v-sante">
+  <div class="band"><div class="wrap">
+    <div class="head"><div><h2 id="slaTitre">Engagement de fraîcheur</h2><p class="muted">Promesse : les prix ont moins de 45 minutes de retard sur la source, dans 95 % des heures (mesuré sur 7 jours).</p></div></div>
+    <div class="grid2">
+      <div class="panel"><span class="muted small">Heures où l'engagement est tenu (7 jours)</span><div class="big" id="slaTaux">—</div><div id="slaTxt" class="small"></div></div>
+      <div class="panel"><span class="muted small">Âge du dernier prix, heure par heure (72 h)</span><div class="fig" id="boxFresh" style="min-height:200px"><svg id="figFresh"></svg><div class="tip" id="tipFresh"></div></div></div>
+    </div>
+  </div></div>
+  <div class="band plane"><div class="wrap">
+    <div class="head"><div><h2>État des sources</h2><p class="muted">Dernier lot reçu de chaque source et volumes des 24 dernières heures. Alertes techniques pour l'équipe, séparées des alertes client.</p></div></div>
+    <div class="panel scroll" id="sources"></div>
+  </div></div>
+</section>
+</main>
+
+<style>
+footer{border-top:1px solid var(--line);padding:24px 0 40px;font-size:13px;color:var(--muted)}
+footer .wrap{display:flex;flex-wrap:wrap;gap:8px 24px;justify-content:space-between}
+footer a{color:inherit}
+</style>
+<footer><div class="wrap">
+  <span>Sources : prix-carburants (Licence Ouverte Etalab 2.0), EIA (Brent), BCE via Frankfurter, calendrier.api.gouv.fr</span>
+  <span id="gen"></span>
+  <a href="/docs" id="lienApi">API et documentation</a>
+</div></footer>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script>
+{
+const $ = s => document.querySelector(s);
+const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const nf = (d) => new Intl.NumberFormat('fr-FR', {minimumFractionDigits:d, maximumFractionDigits:d});
+const eurL = v => v == null ? '—' : nf(3).format(v) + ' €/L';
+const eur = (v, d=0) => v == null ? '—' : nf(d).format(v) + ' €';
+const pct = (v, d=1) => v == null ? '—' : (v > 0 ? '+' : '') + nf(d).format(v * 100) + ' %';
+const list = x => Array.isArray(x) ? x : [];
+const dJour = s => { const [y,m,d] = String(s).slice(0,10).split('-').map(Number); return new Date(y, m-1, d); };
+const fJour = d => d.toLocaleDateString('fr-FR', {day:'numeric', month:'short'});
+let NOW = Date.now();
+const ilYa = iso => { const m = Math.round((NOW - new Date(iso)) / 60000); return m < 60 ? `il y a ${m} min` : m < 1440 ? `il y a ${Math.round(m/60)} h` : `il y a ${Math.round(m/1440)} j`; };
+const css = v => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
+const ICON = {
+  ok:'<svg width="22" height="22" viewBox="0 0 22 22" aria-hidden="true"><circle cx="11" cy="11" r="10" fill="var(--good)"/><path d="m6.5 11 3 3 6-6" stroke="#fff" stroke-width="2.2" fill="none"/></svg>',
+  warn:'<svg width="22" height="22" viewBox="0 0 22 22" aria-hidden="true"><path d="M11 2 21 20H1Z" fill="var(--warn)"/><path d="M11 8v5m0 3v.5" stroke="#141414" stroke-width="2.2"/></svg>',
+  ko:'<svg width="22" height="22" viewBox="0 0 22 22" aria-hidden="true"><circle cx="11" cy="11" r="10" fill="var(--crit)"/><path d="m7 7 8 8m0-8-8 8" stroke="#fff" stroke-width="2.2"/></svg>',
+  info:'<svg width="22" height="22" viewBox="0 0 22 22" aria-hidden="true"><circle cx="11" cy="11" r="10" fill="none" stroke="var(--ink)" stroke-width="1.8"/><path d="M11 10v6m0-9v.5" stroke="var(--ink)" stroke-width="2.2"/></svg>'
+};
+const vide = (txt, fait, total) => `<div class="empty">${esc(txt)}${total ? `<div class="prog" role="progressbar" aria-valuenow="${fait}" aria-valuemax="${total}"><i style="width:${Math.min(100, fait/total*100)}%"></i></div><div class="small" style="margin-top:6px">${fait} sur ${total}</div>` : ''}</div>`;
+
+/* ---------- graphique en ligne (SVG, une seule échelle) ---------- */
+function ligne(svg, tip, series, o = {}) {
+  const draw = () => {
+    const W = svg.clientWidth, H = svg.clientHeight; if (!W) return;
+    const pts = series.flatMap(s => s.points);
+    if (!pts.length) { svg.innerHTML = ''; return; }
+    const m = {l: 54, r: 16, t: 16, b: 28};
+    const xs = pts.map(p => +p.x), ys = pts.map(p => p.y).concat(o.ref != null ? [o.ref] : []);
+    let x0 = Math.min(...xs), x1 = Math.max(...xs); if (x0 === x1) { x0 -= 864e5; x1 += 864e5; }
+    let y0 = Math.min(...ys), y1 = Math.max(...ys); const pad = (y1 - y0) * .15 || Math.abs(y1) * .02 || 1; y0 -= pad; y1 += pad;
+    if (o.zero) y0 = 0;
+    const X = v => m.l + (v - x0) / (x1 - x0) * (W - m.l - m.r), Y = v => H - m.b - (v - y0) / (y1 - y0) * (H - m.t - m.b);
+    let g = '';
+    for (let i = 0; i <= 4; i++) { const v = y0 + (y1 - y0) * i / 4; g += `<line x1="${m.l}" x2="${W - m.r}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--line)" stroke-width="1"/><text x="${m.l - 8}" y="${Y(v) + 4}" text-anchor="end" font-size="12" fill="var(--muted)">${esc(o.fy(v))}</text>`; }
+    const nT = W < 520 ? 3 : 6;
+    for (let i = 0; i <= nT; i++) { const v = x0 + (x1 - x0) * i / nT; g += `<text x="${X(v)}" y="${H - 8}" text-anchor="middle" font-size="12" fill="var(--muted)">${esc(o.fx(new Date(v)))}</text>`; }
+    if (o.ref != null) g += `<line x1="${m.l}" x2="${W - m.r}" y1="${Y(o.ref)}" y2="${Y(o.ref)}" stroke="var(--crit)" stroke-dasharray="5 4" stroke-width="1.5"/><text x="${W - m.r}" y="${Y(o.ref) - 6}" text-anchor="end" font-size="12" fill="var(--crit)">${esc(o.refLabel)}</text>`;
+    for (const s of series) {
+      const d = s.points.map((p, i) => (i ? 'L' : 'M') + X(+p.x).toFixed(1) + ' ' + Y(p.y).toFixed(1)).join('');
+      g += `<path d="${d}" fill="none" stroke="${s.color}" stroke-width="2" stroke-linejoin="round"/>`;
+      for (const p of s.points) if (p.flag || s.points.length < 3) g += `<circle cx="${X(+p.x)}" cy="${Y(p.y)}" r="${p.flag ? 6 : 4.5}" fill="${p.flag ? 'var(--crit)' : s.color}" stroke="var(--card)" stroke-width="2"/>`;
+    }
+    g += `<line id="cx" y1="${m.t}" y2="${H - m.b}" stroke="var(--muted)" stroke-width="1" opacity="0"/><rect x="${m.l}" y="0" width="${W - m.l - m.r}" height="${H}" fill="transparent" id="hit"/>`;
+    svg.innerHTML = g;
+    const hit = svg.querySelector('#hit'), cx = svg.querySelector('#cx');
+    hit.onmousemove = e => {
+      const r = svg.getBoundingClientRect(), vx = x0 + (e.clientX - r.left - m.l) / (W - m.l - m.r) * (x1 - x0);
+      const near = pts.reduce((a, p) => Math.abs(+p.x - vx) < Math.abs(+a.x - vx) ? p : a);
+      cx.setAttribute('x1', X(+near.x)); cx.setAttribute('x2', X(+near.x)); cx.setAttribute('opacity', 1);
+      const lines = series.map(s => { const p = s.points.find(q => +q.x === +near.x); return p ? `${s.name} : ${o.fy(p.y, true)}` : null; }).filter(Boolean);
+      tip.textContent = o.fx(near.x, true) + ' · ' + lines.join(' · ');
+      tip.style.left = X(+near.x) + 'px'; tip.style.top = Y(near.y) + 'px'; tip.style.opacity = 1;
+    };
+    hit.onmouseleave = () => { tip.style.opacity = 0; cx.setAttribute('opacity', 0); };
+  };
+  draw(); new ResizeObserver(draw).observe(svg);
+}
+
+/* ---------- lecture des données ---------- */
+let D = null, carte = null, couche = null, fond = null, depotActif = 'GEN';
+const estSombre = () => { const r = document.documentElement.dataset, t = r.mode || r.theme; return t ? t === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches; };
+const urlFond = () => `https://{s}.basemaps.cartocdn.com/${estSombre() ? 'dark_all' : 'light_all'}/{z}/{x}/{y}{r}.png`;
+
+function fraicheur() {
+  const src = list(D.sources).find(s => s.source === 'carburants');
+  const maj = src ? src.dernier_lot_utc : list(D.q1).map(r => r.maj_utc).sort().pop();
+  const age = src ? src.age_minutes : null;
+  const etat = age == null ? '' : age <= D.parametres.sla_minutes ? 'ok' : age <= 120 ? 'warn' : 'ko';
+  const txt = window.DONNEES_APERCU ? 'Aperçu figé au ' + new Date(D.genere_utc).toLocaleString('fr-FR', {day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit'}) : !maj ? 'Fraîcheur inconnue' : src ? `Prix collectés ${ilYa(maj)}` : `Dernier prix publié ${ilYa(maj)}`;
+  $('#fresh').innerHTML = `<span class="dot ${etat}"></span><span>${esc(txt)}${etat === 'ok' ? ' · engagement tenu' : etat ? ' · en retard' : ''}</span>`;
+}
+
+function stationsDuDepot(code) {
+  return list(D.q1).filter(r => r.code_depot === code).sort((a, b) => a.prix_eur_litre - b.prix_eur_litre || a.distance_km - b.distance_km);
+}
+
+function moyenneIdf() {
+  const q5 = list(D.q5).slice().sort((a, b) => a.date_jour < b.date_jour ? 1 : -1)[0];
+  if (q5 && q5.prix_moyen) return q5.prix_moyen;
+  const g = list(D.marche).find(r => r.code_produit === 'GAZOLE');
+  return g ? g.prix_moyen_idf : null;
+}
+
+function pilotage() {
+  const P = D.parametres, idf = moyenneIdf();
+  const meilleurs = ['GEN', 'RUN'].map(c => stationsDuDepot(c)[0]).filter(Boolean);
+  const best = meilleurs.slice().sort((a, b) => a.prix_eur_litre - b.prix_eur_litre)[0];
+  if (best) {
+    $('#recoTitre').textContent = `Faites le plein à ${best.ville}`;
+    $('#recoPrix').innerHTML = `${esc(nf(3).format(best.prix_eur_litre))}<small>€/L</small>`;
+    $('#recoLieu').textContent = `${best.adresse}, ${best.ville} · ${nf(1).format(best.distance_km)} km du ${best.depot.replace('Dépôt de ', 'dépôt de ')} · prix publié ${ilYa(best.maj_utc)}`;
+    const gain = idf ? idf - best.prix_eur_litre : null;
+    $('#recoPlein').textContent = gain != null ? `${eur(gain * P.plein_litres, 2)} pour ${P.plein_litres} L` : '—';
+    $('#recoMois').textContent = gain != null ? eur(gain * P.conso_mensuelle_litres) : '—';
+    $('#recoDepots').innerHTML = meilleurs.map(s => `<div class="dep"><span class="small muted">Meilleur prix près de ${esc(s.depot.replace(/Dépôt de | \(\d+\)/g, ''))}</span><br><b>${esc(eurL(s.prix_eur_litre))}</b><div class="small muted">${esc(s.ville)} · ${esc(nf(1).format(s.distance_km))} km</div></div>`).join('');
+  } else {
+    $('#recoTitre').textContent = 'Pas de prix récent près des dépôts';
+  }
+  const q5 = list(D.q5).slice().sort((a, b) => a.date_jour < b.date_jour ? 1 : -1);
+  const q6 = list(D.q6).slice().sort((a, b) => a.annee_mois < b.annee_mois ? 1 : -1)[0];
+  const br = list(D.brent).slice().sort((a, b) => a.date_prix < b.date_prix ? 1 : -1)[0];
+  const varJ = q5[0] && q5[0].variation_pct;
+  const k = [
+    {l: 'Gazole moyen en Île-de-France', v: eurL(idf), d: varJ != null ? `<span class="${varJ > 0 ? 'up' : 'down'}">${pct(varJ, 2)}</span> depuis la veille` : 'Variation dès le 2ᵉ jour de collecte'},
+    {l: 'Écart avec la meilleure station', v: best && idf ? '−' + nf(3).format(idf - best.prix_eur_litre) + ' €' : '—', d: best && idf ? `par litre, soit ${pct((best.prix_eur_litre - idf) / idf)} sous la moyenne` : ''},
+    {l: 'Budget carburant estimé du mois', v: q6 ? eur(q6.cout_estime_eur) : '—', d: q6 && q6.ecart_mois_precedent_eur != null ? `<span class="${q6.ecart_mois_precedent_eur > 0 ? 'up' : 'down'}">${q6.ecart_mois_precedent_eur > 0 ? '+' : ''}${eur(q6.ecart_mois_precedent_eur)}</span> vs mois dernier` : `${nf(0).format(P.conso_mensuelle_litres)} L × prix moyen du mois`},
+    {l: 'Pétrole brut (Brent)', v: br ? eurL(br.prix_eur_litre) : '—', d: br ? (br.variation_5j_pct != null ? `<span class="${br.variation_5j_pct > 0 ? 'up' : 'down'}">${pct(br.variation_5j_pct)}</span> en 5 jours ouvrés · ${fJour(dJour(br.date_prix))}` : fJour(dJour(br.date_prix))) : ''}
+  ];
+  $('#kpis').innerHTML = k.map(x => `<div class="kpi"><span class="small muted l">${esc(x.l)}</span><span class="v">${esc(x.v)}</span><span class="d">${x.d}</span></div>`).join('');
+  pilotageTitre();
+  alertes(br, q5);
+  classement();
+}
+
+function pilotageTitre() {
+  const best = ['GEN', 'RUN'].map(c => stationsDuDepot(c)[0]).filter(Boolean).sort((a, b) => a.prix_eur_litre - b.prix_eur_litre)[0];
+  if (best) $('#q1Titre').textContent = `${stationsDuDepot('GEN').length + stationsDuDepot('RUN').length} stations à moins de 5 km des dépôts : la moins chère est à ${best.ville}`;
+}
+
+function alertes(br, q5) {
+  const a = [];
+  const hausses = list(D.brent).filter(r => r.alerte_hausse).sort((x, y) => x.date_prix < y.date_prix ? 1 : -1);
+  if (hausses.length) { const h = hausses[0]; a.push({i: 'warn', t: `Le pétrole a pris ${pct(h.variation_5j_pct)} en 5 jours`, p: `Alerte levée le ${fJour(dJour(h.date_prix))} : la pompe suit en général avec quelques jours de retard : faire le plein maintenant plutôt que plus tard.`}); }
+  else a.push({i: 'ok', t: 'Pas de hausse forte du pétrole', p: 'Le Brent n\'a pas pris 5 % ou plus sur les 5 derniers jours ouvrés.'});
+  const anom = q5.filter(r => r.est_anormal);
+  if (anom.length) a.push({i: 'ko', t: `Variation anormale du gazole le ${fJour(dJour(anom[0].date_jour))}`, p: `${pct(anom[0].variation_pct, 2)} en un jour, soit ${nf(1).format(Math.abs(anom[0].z_score))} fois la variation habituelle.`});
+  else a.push({i: q5.length >= 10 ? 'ok' : 'info', t: q5.length >= 10 ? 'Pas de variation anormale du gazole' : 'Détection des anomalies en préparation', p: q5.length >= 10 ? 'Les variations du jour restent dans la normale des 30 derniers jours.' : `Il faut une dizaine de jours d'historique pour connaître la variation « normale ». Historique actuel : ${q5.length} jour${q5.length > 1 ? 's' : ''}.`});
+  const vieux = list(D.q1).filter(r => (NOW - new Date(r.maj_utc)) / 864e5 > 3).length;
+  if (vieux) a.push({i: 'info', t: `${vieux} prix datent de plus de 3 jours`, p: 'Ces stations publient rarement. Leur prix est montré tant qu\'il a moins de 7 jours.'});
+  $('#alertes').innerHTML = a.map(x => `<div class="alert">${ICON[x.i]}<b>${esc(x.t)}</b><p>${esc(x.p)}</p></div>`).join('');
+}
+
+const RAMPE = ['#0f4a96', '#1b64be', '#257de0', '#519ced', '#84b9f3', '#b6d5f8'];
+function couleurPrix(p, mn, mx) { const t = mx > mn ? (p - mn) / (mx - mn) : 0; return RAMPE[Math.min(RAMPE.length - 1, Math.floor(t * RAMPE.length))]; }
+
+function classement() {
+  if (recherche) return afficherRecherche();
+  const st = stationsDuDepot(depotActif), P = D.parametres;
+  if (!st.length) { $('#rank').innerHTML = ''; $('#rankInfo').innerHTML = vide('Aucun prix récent autour de ce dépôt.'); return; }
+  const mn = st[0].prix_eur_litre, mx = st[st.length - 1].prix_eur_litre;
+  $('#rankInfo').textContent = `${st.length} stations · de ${eurL(mn)} à ${eurL(mx)} · écart ${eur((mx - mn) * P.plein_litres, 2)} sur un plein de ${P.plein_litres} L`;
+  afficherListe(st, moyenneIdf(), {lat: st[0].depot_latitude, lon: st[0].depot_longitude, label: 'Dépôt', rayon: P.rayon_depots_km});
+}
+
+function afficherListe(st, idf, centre) {
+  const P = D.parametres, mn = st[0].prix_eur_litre, mx = st[st.length - 1].prix_eur_litre;
+  $('#rank').innerHTML = st.map((s, i) => {
+    const gain = idf ? (idf - s.prix_eur_litre) * P.plein_litres : null;
+    const auto = s.type_route === 'Autoroute' || /AUTOROUTE/i.test(s.adresse || '');
+    return `<li tabindex="0" data-i="${i}" class="${s.prix_eur_litre === mn ? 'best' : ''}"><span class="n">${i + 1}</span><span><b>${esc(s.ville)}</b> · ${esc(s.adresse)}</span><span class="p">${esc(eurL(s.prix_eur_litre))}</span>
+      <span class="bar"><i style="width:${mx > mn ? 15 + 85 * (mx - s.prix_eur_litre) / (mx - mn) : 100}%"></i></span>
+      <span class="meta"><span>${esc(nf(1).format(s.distance_km))} km</span><span>${gain != null ? (gain >= 0 ? esc(eur(gain, 2)) + ' économisés par plein' : esc(eur(-gain, 2)) + ' de plus par plein') : ''}</span><span>publié ${esc(ilYa(s.maj_utc))}</span>${auto ? '<span class="tag">Autoroute</span>' : ''}</span></li>`;
+  }).join('');
+  for (const li of document.querySelectorAll('#rank li')) {
+    const go = () => { const s = st[+li.dataset.i]; if (carte && s.latitude) { carte.setView([s.latitude, s.longitude], 15); couche.eachLayer(l => l.options.sid === s.station_id && l.openPopup()); } };
+    li.onclick = go; li.onkeydown = e => { if (e.key === 'Enter') go(); };
+  }
+  dessinerCarte(st, mn, mx, centre);
+}
+
+function dessinerCarte(st, mn, mx, centre) {
+  if (!window.L) { $('#carte').innerHTML = vide('La carte n\'a pas pu se charger.'); return; }
+  if (!carte) {
+    carte = L.map('carte', {scrollWheelZoom: false, attributionControl: true});
+    fond = L.tileLayer(urlFond(), {maxZoom: 18, attribution: '© OpenStreetMap, © CARTO'}).addTo(carte);
+    couche = L.layerGroup().addTo(carte);
+  }
+  couche.clearLayers();
+  if (!centre || centre.lat == null) return;
+  L.circle([centre.lat, centre.lon], {radius: centre.rayon * 1000, color: css('--ink'), weight: 1.5, dashArray: '6 5', fill: false}).addTo(couche);
+  for (const s of st.slice().reverse()) {
+    if (s.latitude == null) continue;
+    const best = s.prix_eur_litre === mn;
+    L.circleMarker([s.latitude, s.longitude], {sid: s.station_id, radius: best ? 10 : 7, color: best ? '#141414' : '#ffffff', weight: best ? 3 : 2, fillColor: best ? '#ffd400' : couleurPrix(s.prix_eur_litre, mn, mx), fillOpacity: 1})
+      .bindPopup(`<b>${esc(eurL(s.prix_eur_litre))}</b><br>${esc(s.adresse)}<br>${esc(s.ville)} · ${esc(nf(1).format(s.distance_km))} km`).addTo(couche);
+  }
+  L.marker([centre.lat, centre.lon], {icon: L.divIcon({className: '', html: `<div style="background:#141414;color:#fff;font:700 12px Hanken Grotesk,sans-serif;padding:4px 8px;border-radius:6px;white-space:nowrap;transform:translate(-50%,-50%);display:inline-block">${esc(centre.label)}</div>`, iconSize: [0, 0]})}).addTo(couche);
+  carte.fitBounds(L.latLng(centre.lat, centre.lon).toBounds(centre.rayon * 2200));
+  setTimeout(() => carte.invalidateSize(), 50);
+}
+
+/* ---------- recherche par ville ou code postal ---------- */
+const deVille = v => /^le /i.test(v) ? 'du ' + v.slice(3) : /^les /i.test(v) ? 'des ' + v.slice(4) : 'de ' + v;
+const aVille = v => /^le /i.test(v) ? 'au ' + v.slice(3) : /^les /i.test(v) ? 'aux ' + v.slice(4) : 'à ' + v;
+let recherche = null, suggestions = [], choixActif = -1, minuteur = null;
+const PRODUITS = {GAZOLE: 'Gazole', E10: 'SP95-E10', SP95: 'SP95', SP98: 'SP98', E85: 'E85', GPLC: 'GPLc'};
+async function api(url) { if (window.DONNEES_APERCU) throw new Error('apercu'); const r = await fetch(url); if (!r.ok) throw new Error(r.status); return r.json(); }
+function montrerSuggestions() {
+  const ul = $('#suggest'), inp = $('#cherche');
+  inp.setAttribute('aria-expanded', suggestions.length > 0);
+  ul.hidden = !suggestions.length;
+  ul.innerHTML = suggestions.map((c, i) => `<li role="option" id="sg${i}" aria-selected="${i === choixActif}" data-i="${i}"><b>${esc(c.ville)}</b> <span class="muted">${esc(c.cp)}</span><span class="muted small">${esc(c.nb_stations)} station${c.nb_stations > 1 ? 's' : ''}</span></li>`).join('');
+  if (choixActif >= 0) inp.setAttribute('aria-activedescendant', 'sg' + choixActif); else inp.removeAttribute('aria-activedescendant');
+  for (const li of ul.querySelectorAll('li')) li.onmousedown = e => { e.preventDefault(); choisir(suggestions[+li.dataset.i]); };
+}
+async function suggerer(q) {
+  if (q.trim().length < 2) { suggestions = []; montrerSuggestions(); return; }
+  try { suggestions = await api('/recherche/communes?q=' + encodeURIComponent(q.trim())); choixActif = -1; montrerSuggestions(); $('#chercheEtat').textContent = suggestions.length ? '' : 'Aucune ville d\'Île-de-France avec des stations ne correspond.'; }
+  catch (e) { suggestions = []; montrerSuggestions(); $('#chercheEtat').textContent = e.message === 'apercu' ? 'La recherche fonctionne dans la version en ligne (elle interroge la base en direct).' : 'Recherche indisponible pour le moment.'; }
+}
+async function choisir(c) {
+  suggestions = []; montrerSuggestions();
+  $('#cherche').value = `${c.ville} (${c.cp})`;
+  $('#chercheEtat').textContent = 'Recherche des prix…';
+  try {
+    const r = await api(`/recherche/prix?ville=${encodeURIComponent(c.ville)}&cp=${c.cp}&produit=${$('#produit').value}&rayon_km=5`);
+    recherche = {...r, ville: c.ville};
+    $('#chercheEtat').textContent = '';
+    for (const x of document.querySelectorAll('.seg button')) x.setAttribute('aria-pressed', false);
+    $('#effacer').hidden = false;
+    afficherRecherche();
+    $('#q1Titre').scrollIntoView({behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start'});
+  } catch (e) { $('#chercheEtat').textContent = 'Recherche indisponible pour le moment.'; }
+}
+function afficherRecherche() {
+  const r = recherche, st = list(r.stations), P = D.parametres, nom = PRODUITS[r.produit] || r.produit;
+  if (!st.length) { $('#q1Titre').textContent = `Aucun prix récent de ${nom.toLowerCase()} autour ${deVille(r.ville)}`; $('#rank').innerHTML = ''; $('#rankInfo').innerHTML = vide('Essayez un autre carburant ou une ville voisine.'); couche && couche.clearLayers(); return; }
+  const dans = st.filter(s => s.dans_la_commune), moyVille = dans.length ? dans.reduce((a, s) => a + s.prix_eur_litre, 0) / dans.length : null;
+  $('#q1Titre').textContent = `${nom} autour ${deVille(r.ville)} : le moins cher ${aVille(st[0].ville)}, ${eurL(st[0].prix_eur_litre)}`;
+  $('#q1Sous').textContent = `Stations à moins de ${nf(0).format(r.rayon_km)} km du centre ${deVille(r.ville)}, prix publiés il y a moins de 7 jours, classés du moins cher au plus cher.`;
+  $('#rankInfo').innerHTML = `${esc(st.length)} stations · ${moyVille != null ? `prix moyen ${esc(aVille(r.ville))} : <b>${esc(eurL(moyVille))}</b> (${esc(dans.length)} station${dans.length > 1 ? 's' : ''})` : `pas de station dans la commune même`}${r.prix_moyen_idf ? ` · moyenne Île-de-France ${esc(eurL(r.prix_moyen_idf))}` : ''}`;
+  afficherListe(st, r.prix_moyen_idf, {lat: st[0].centre_latitude, lon: st[0].centre_longitude, label: r.ville, rayon: r.rayon_km});
+}
+function effacerRecherche() {
+  recherche = null; $('#cherche').value = ''; $('#effacer').hidden = true; $('#chercheEtat').textContent = '';
+  $('#q1Sous').textContent = 'Prix du gazole publiés il y a moins de 7 jours, classés du moins cher au plus cher. Question Q1, mise à jour toutes les 15 minutes.';
+  for (const x of document.querySelectorAll('.seg button')) x.setAttribute('aria-pressed', x.dataset.d === depotActif);
+  pilotageTitre(); classement();
+}
+$('#cherche').addEventListener('input', e => { clearTimeout(minuteur); minuteur = setTimeout(() => suggerer(e.target.value), 250); });
+$('#cherche').addEventListener('keydown', e => {
+  if (e.key === 'ArrowDown' && suggestions.length) { choixActif = (choixActif + 1) % suggestions.length; montrerSuggestions(); e.preventDefault(); }
+  else if (e.key === 'ArrowUp' && suggestions.length) { choixActif = (choixActif - 1 + suggestions.length) % suggestions.length; montrerSuggestions(); e.preventDefault(); }
+  else if (e.key === 'Enter') { e.preventDefault(); if (suggestions.length) choisir(suggestions[Math.max(0, choixActif)]); }
+  else if (e.key === 'Escape') { suggestions = []; montrerSuggestions(); }
+});
+$('#cherche').addEventListener('blur', () => setTimeout(() => { suggestions = []; montrerSuggestions(); }, 150));
+$('#effacer').onclick = effacerRecherche;
+$('#produit').onchange = () => { if (recherche) { const [, v, cp] = $('#cherche').value.match(/^(.*) \((\d{5})\)$/) || []; if (v) choisir({ville: v, cp}); } };
+
+function budget() {
+  const P = D.parametres, idf = moyenneIdf();
+  $('#conso').textContent = nf(0).format(P.conso_mensuelle_litres);
+  const q6 = list(D.q6).slice().sort((a, b) => a.annee_mois < b.annee_mois ? -1 : 1);
+  const cur = q6[q6.length - 1];
+  if (cur) {
+    const [y, m] = cur.annee_mois.split('-').map(Number);
+    const mois = new Date(y, m - 1, 1).toLocaleDateString('fr-FR', {month: 'long', year: 'numeric'});
+    $('#budTitre').textContent = `Budget carburant de ${mois} : ${eur(cur.cout_estime_eur)}`;
+    $('#budMois').textContent = eur(cur.cout_estime_eur);
+    $('#budEcart').innerHTML = cur.ecart_mois_precedent_eur != null ? `<span class="${cur.ecart_mois_precedent_eur > 0 ? 'up' : 'down'}">${cur.ecart_mois_precedent_eur > 0 ? '+' : ''}${esc(eur(cur.ecart_mois_precedent_eur))}</span> par rapport au mois précédent` : '<span class="muted">Comparaison avec le mois précédent disponible le mois prochain.</span>';
+    const svg = $('#figBudget');
+    const draw = () => {
+      const W = svg.clientWidth, H = svg.clientHeight; if (!W) return;
+      const mx = Math.max(...q6.map(r => r.cout_estime_eur)) * 1.15, bw = Math.min(64, (W - 20) / q6.length - 12);
+      svg.innerHTML = q6.map((r, i) => { const h = r.cout_estime_eur / mx * (H - 46), x = 10 + i * (bw + 12); const [yy, mm] = r.annee_mois.split('-').map(Number);
+        return `<rect x="${x}" y="${H - 22 - h}" width="${bw}" height="${h}" rx="4" fill="${i === q6.length - 1 ? 'var(--ink)' : 'var(--s1)'}"><title>${esc(r.annee_mois)} : ${esc(eur(r.cout_estime_eur))}</title></rect><text x="${x + bw / 2}" y="${H - 6}" text-anchor="middle" font-size="12" fill="var(--muted)">${esc(new Date(yy, mm - 1, 1).toLocaleDateString('fr-FR', {month: 'short'}))}</text><text x="${x + bw / 2}" y="${H - 28 - h}" text-anchor="middle" font-size="12" font-weight="700" fill="var(--ink)">${esc(nf(1).format(r.cout_estime_eur / 1000))} k€</text>`; }).join('');
+    };
+    draw(); new ResizeObserver(draw).observe(svg);
+  } else { $('#budMois').textContent = '—'; }
+  const top = ['GEN', 'RUN'].flatMap(c => stationsDuDepot(c).slice(0, 3));
+  const moyTop = top.length ? top.reduce((a, s) => a + s.prix_eur_litre, 0) / top.length : null;
+  if (idf && moyTop) {
+    const eco = (idf - moyTop) * P.conso_mensuelle_litres;
+    $('#budEco').textContent = eur(eco) + ' / mois';
+    $('#budEcoTxt').textContent = `En faisant le plein dans les 3 stations les moins chères de chaque dépôt (${eurL(moyTop)} en moyenne) au lieu du prix moyen d'Île-de-France (${eurL(idf)}). Soit environ ${eur(eco * 12)} par an.`;
+    const rows = [{l: 'Prix moyen IDF', v: idf * P.conso_mensuelle_litres}, {l: 'Top 3 près des dépôts', v: moyTop * P.conso_mensuelle_litres, best: 1}];
+    const mx = Math.max(...rows.map(r => r.v));
+    $('#budCompare').innerHTML = rows.map(r => `<div class="hb ${r.best ? 'best' : ''}"><span>${esc(r.l)}</span><span class="t"><i style="width:${r.v / mx * 100}%"></i></span><span class="v">${esc(nf(1).format(r.v / 1000))} k€</span></div>`).join('');
+  }
+  // Q5
+  const q5 = list(D.q5).slice().sort((a, b) => a.date_jour < b.date_jour ? -1 : 1);
+  if (q5.length < 2) $('#boxQ5').innerHTML = vide(`La courbe apparaît dès le 2ᵉ jour de collecte. La détection des hausses anormales compare chaque jour aux 30 jours précédents.`, q5.length, 30);
+  else ligne($('#figQ5'), $('#tipQ5'), [{name: 'Gazole IDF', color: 'var(--s1)', points: q5.map(r => ({x: dJour(r.date_jour), y: r.prix_moyen, flag: r.est_anormal}))}], {fy: (v, t) => t ? eurL(v) : nf(2).format(v) + ' €', fx: d => fJour(d)});
+  // Q4
+  const q4 = list(D.q4).slice().sort((a, b) => a.num_jour_semaine - b.num_jour_semaine), jours = ['Lundi', 'Mardi', 'Mercredi', 'Jeudi', 'Vendredi', 'Samedi', 'Dimanche'];
+  if (!q4.length) $('#q4').innerHTML = vide('Pas encore de données.');
+  else {
+    const prix = q4.map(r => r.prix_moyen_gazole), mn = Math.min(...prix), mx = Math.max(...prix);
+    const complet = q4.length >= 7 && Math.min(...q4.map(r => r.nb_jours)) >= 4, compare = q4.length >= 2;
+    $('#q4').innerHTML = `<div class="small muted">${compare ? 'Barre bleue = combien ce jour coûte de plus que le jour le moins cher (en jaune)' : 'Prix moyen du gazole du jour mesuré'}</div>
+      <div class="hbars" style="margin-top:8px">${jours.map((j, i) => {
+        const r = q4.find(x => x.num_jour_semaine === i + 1);
+        if (!r) return `<div class="hb"><span class="muted">${esc(j)}</span><span class="t q4vide">pas encore mesuré</span><span class="v muted">—</span></div>`;
+        const ec = r.prix_moyen_gazole - mn, best = compare && ec === 0;
+        const barre = !compare ? `<i style="width:100%"></i>` : best ? `<span class="q4best">le moins cher</span>` : `<i style="width:${Math.max(6, ec / (mx - mn) * 100)}%"></i>`;
+        return `<div class="hb" title="${esc(j)} : ${esc(eurL(r.prix_moyen_gazole))}, ${r.nb_jours} jour(s) mesuré(s)"><span><b>${esc(j)}</b></span><span class="t">${barre}</span><span class="v">${compare && !best ? '+' + esc(nf(3).format(ec)) + ' €' : esc(nf(3).format(r.prix_moyen_gazole)) + ' €'}</span></div>`;
+      }).join('')}</div>` +
+      (complet ? `<div class="small"><b>${esc(q4.find(r => r.prix_moyen_gazole === mn).nom_jour)}</b> est le jour le moins cher : ${esc(eur((mx - mn) * D.parametres.conso_mensuelle_litres))} par mois d'écart avec le jour le plus cher.</div>`
+               : `<div class="empty" style="margin-top:4px">${q4.length > 1 ? q4.length + ' jours sur 7 sont mesurés' : '1 jour sur 7 est mesuré'} pour l'instant. Les autres jours se rempliront tout seuls, et la réponse sera fiable après 4 semaines.<div class="prog"><i style="width:${q4.length / 7 * 100}%"></i></div></div>`);
+  }
+  // Q3
+  const q3 = list(D.q3).filter(r => r.prix_moyen_route != null && r.prix_moyen_autoroute != null);
+  if (q3.length) {
+    const all = q3.flatMap(r => [r.prix_moyen_route, r.prix_moyen_autoroute]), lo = Math.min(...all) - .05, hi = Math.max(...all) + .05, P2 = v => (v - lo) / (hi - lo) * 100;
+    const ordre = ['GAZOLE', 'E10', 'SP95', 'SP98', 'E85', 'GPLC'];
+    q3.sort((a, b) => ordre.indexOf(a.code_produit) - ordre.indexOf(b.code_produit));
+    $('#q3').innerHTML = q3.map(r => `<div class="db"><b>${esc({GAZOLE: 'Gazole', GPLC: 'GPLc'}[r.code_produit] || r.code_produit)}</b><span class="tr"><span class="seg2" style="left:${P2(Math.min(r.prix_moyen_route, r.prix_moyen_autoroute))}%;width:${Math.abs(P2(r.prix_moyen_autoroute) - P2(r.prix_moyen_route))}%"></span><span class="pt" style="left:${P2(r.prix_moyen_route)}%;background:var(--s1)" title="Route : ${esc(eurL(r.prix_moyen_route))}"></span><span class="pt" style="left:${P2(r.prix_moyen_autoroute)}%;background:var(--s2)" title="Autoroute : ${esc(eurL(r.prix_moyen_autoroute))}"></span></span><span class="v">+${esc(nf(3).format(r.ecart_eur_litre))} €</span></div>`).join('');
+    const gz = q3.find(r => r.code_produit === 'GAZOLE');
+    if (gz) $('#q3Txt').innerHTML = `Pour le gazole : <b>${esc(eurL(gz.prix_moyen_autoroute))}</b> sur autoroute contre <b>${esc(eurL(gz.prix_moyen_route))}</b> ailleurs (${esc(pct(gz.ecart_pct))}). Un plein de ${P.plein_litres} L coûte <b>${esc(eur(gz.ecart_eur_litre * P.plein_litres, 2))} de plus</b> sur autoroute.`;
+  } else $('#q3').innerHTML = vide('Pas encore de données.');
+  // départements
+  const noms = {75: 'Paris', 77: 'Seine-et-Marne', 78: 'Yvelines', 91: 'Essonne', 92: 'Hauts-de-Seine', 93: 'Seine-Saint-Denis', 94: 'Val-de-Marne', 95: "Val-d'Oise"};
+  const dp = list(D.departements).slice().sort((a, b) => a.prix_moyen - b.prix_moyen);
+  if (dp.length) {
+    const lo = dp[0].prix_moyen, hi = dp[dp.length - 1].prix_moyen;
+    $('#deps').innerHTML = `<div class="small muted">Barre = écart de prix moyen avec le département le moins cher</div>` + dp.map((r, i) => `<div class="hb ${i === 0 ? 'best' : ''}" title="${esc(r.nb_stations)} stations, minimum ${esc(eurL(r.prix_min))}"><span>${esc(r.departement)} · ${esc(noms[r.departement] || '')} <span class="muted small">${esc(nf(3).format(r.prix_moyen))}</span></span><span class="t"><i style="width:${hi > lo ? (r.prix_moyen - lo) / (hi - lo) * 100 : 0}%"></i></span><span class="v">${i === 0 ? 'le moins cher' : '+' + esc(nf(3).format(r.prix_moyen - lo)) + ' €'}</span></div>`).join('');
+  } else $('#deps').innerHTML = vide('Pas encore de données.');
+}
+
+function petrole() {
+  const br = list(D.brent).filter(r => r.prix_eur_litre != null).sort((a, b) => a.date_prix < b.date_prix ? -1 : 1);
+  const der = br[br.length - 1], idf = moyenneIdf();
+  if (der) $('#petTitre').textContent = `Le pétrole brut vaut ${eurL(der.prix_eur_litre)} au ${fJour(dJour(der.date_prix))}`;
+  if (br.length) ligne($('#figBrent'), $('#tipBrent'), [{name: 'Brent', color: 'var(--s2)', points: br.map(r => ({x: dJour(r.date_prix), y: r.prix_eur_litre, flag: r.alerte_hausse}))}], {fy: (v, t) => t ? eurL(v) : nf(3).format(v) + ' €', fx: d => fJour(d)});
+  else $('#boxBrent').innerHTML = vide('Pas encore de prix du Brent.');
+  if (der && idf) {
+    const part = der.prix_eur_litre / idf;
+    $('#decomp').innerHTML = `<div style="display:flex;height:56px;border-radius:8px;overflow:hidden;margin-top:8px"><div style="width:${part * 100}%;background:var(--s2)"></div><div style="flex:1;background:var(--plane);border-left:2px solid var(--card)"></div></div>
+      <div class="hbars" style="margin-top:12px"><div class="hb"><span><span class="key"><i style="background:var(--s2)"></i></span> Pétrole brut</span><span class="small muted">${esc(pct(part, 0).replace('+', ''))} du prix</span><span class="v">${esc(nf(2).format(der.prix_eur_litre))} €</span></div>
+      <div class="hb"><span><span class="key"><i style="background:var(--plane);border:1px solid var(--line)"></i></span> Le reste</span><span class="small muted">taxes, raffinage, transport, marge</span><span class="v">${esc(nf(2).format(idf - der.prix_eur_litre))} €</span></div></div>
+      <p class="small" style="margin:6px 0 0">Sur un litre à <b>${esc(eurL(idf))}</b>, le pétrole ne pèse que <b>${esc(nf(0).format(part * 100))} %</b>. Une hausse de 10 % du Brent ajoute environ <b>${esc(nf(1).format(der.prix_eur_litre * 10))} centimes</b> par litre, soit <b>${esc(eur(der.prix_eur_litre * .1 * D.parametres.conso_mensuelle_litres))}</b> par mois pour la flotte.</p>`;
+  }
+  const q2 = list(D.q2).filter(r => r.correlation != null).sort((a, b) => a.delai_jours - b.delai_jours);
+  const nbMax = Math.max(0, ...list(D.q2).map(r => r.nb_jours_compares));
+  if (q2.length < 5) $('#q2').innerHTML = vide('Ce calcul compare des semaines de prix. Il devient fiable quand au moins 10 jours peuvent être comparés pour chaque délai.', nbMax, 10);
+  else {
+    const mx = Math.max(...q2.map(r => Math.abs(r.correlation))), b = q2.find(r => r.est_meilleur_delai);
+    $('#q2').innerHTML = `<div class="cols" style="height:180px">${q2.map(r => `<div class="col ${r.est_meilleur_delai ? 'best' : ''}"><i style="height:${Math.max(4, Math.abs(r.correlation) / mx * 85)}%" title="${r.delai_jours} j : corrélation ${esc(nf(2).format(r.correlation))}"></i>${r.delai_jours}</div>`).join('')}</div><div class="small">${b ? `La pompe suit le pétrole avec environ <b>${b.delai_jours} jours</b> de retard (corrélation ${esc(nf(2).format(b.correlation))}).` : 'Pas encore assez de jours comparés pour conclure.'}</div>`;
+  }
+  const r = list(D.rapprochement)[0];
+  if (r) $('#rappro').innerHTML = `<div class="big" style="font-size:44px;font-weight:800">${esc(nf(0).format(r.taux_rapprochement * 100))} %</div><div class="prog"><i style="width:${r.taux_rapprochement * 100}%"></i></div><p class="small muted" style="margin:6px 0 0">${esc(nf(0).format(r.nb_prix_rapproches))} prix sur ${esc(nf(0).format(r.nb_prix_pompe))}. Les autres sont des prix publiés avant le début de notre historique du Brent, ou des jours sans cotation (week-ends, jours fériés, retard de l'EIA). Le taux monte avec l'historique.</p>`;
+}
+
+function sante() {
+  const s = list(D.sla)[0], P = D.parametres;
+  if (s) {
+    const ok = s.taux_respect_sla >= P.objectif_sla_pct / 100;
+    $('#slaTaux').innerHTML = `${esc(nf(1).format(s.taux_respect_sla * 100))} %`;
+    $('#slaTitre').textContent = ok ? `Engagement de fraîcheur tenu : ${nf(1).format(s.taux_respect_sla * 100)} % des heures` : `Engagement de fraîcheur non tenu : ${nf(1).format(s.taux_respect_sla * 100)} % des heures`;
+    $('#slaTxt').innerHTML = `<span class="st">${ok ? ICON.ok : ICON.ko} ${ok ? 'Objectif atteint' : 'Sous l\'objectif'}</span> <span class="muted">objectif ${P.objectif_sla_pct} % · ${s.nb_heures_ok} heures sur ${s.nb_heures}</span>`;
+  } else { $('#slaTaux').textContent = '—'; $('#slaTxt').innerHTML = `<span class="muted">${D.sla && D.sla.erreur ? 'Données de supervision non accessibles.' : 'Disponible dans la version en ligne.'}</span>`; }
+  const f = list(D.fraicheur).filter(r => r.age_minutes != null).sort((a, b) => a.heure < b.heure ? -1 : 1);
+  if (f.length) ligne($('#figFresh'), $('#tipFresh'), [{name: 'Âge', color: 'var(--s1)', points: f.map(r => ({x: new Date(r.heure), y: r.age_minutes, flag: !r.sla_respecte}))}], {zero: true, ref: P.sla_minutes, refLabel: `limite ${P.sla_minutes} min`, fy: v => nf(0).format(v) + ' min', fx: (d, t) => t ? d.toLocaleString('fr-FR', {weekday: 'short', hour: '2-digit', minute: '2-digit'}) : d.toLocaleDateString('fr-FR', {weekday: 'short'}) + ' ' + d.getHours() + 'h'});
+  else $('#boxFresh').innerHTML = vide('Disponible dans la version en ligne.');
+  const so = list(D.sources), noms = {carburants: 'Prix des carburants (flux 10 min)', eia: 'Brent (EIA)', frankfurter: 'Taux de change (BCE)', jours_feries: 'Jours fériés'};
+  $('#sources').innerHTML = so.length ? `<table class="stack"><thead><tr><th>Source</th><th>État</th><th>Dernier lot</th><th class="r">Lots 24 h</th><th class="r">Lignes 24 h</th><th class="r">Lots illisibles</th></tr></thead><tbody>${so.map(r => `<tr><td><b>${esc(noms[r.source] || r.source)}</b></td><td><span class="st">${r.sla_respecte ? ICON.ok + ' À l\'heure' : ICON.ko + ' En retard'}</span></td><td class="nowrap">${esc(ilYa(r.dernier_lot_utc))}</td><td class="r">${esc(nf(0).format(r.nb_lots_24h))}</td><td class="r">${esc(nf(0).format(r.nb_lignes_24h))}</td><td class="r">${r.nb_lots_illisibles_24h ? '<span class="st">' + ICON.warn + ' ' + esc(r.nb_lots_illisibles_24h) + '</span>' : '0'}</td></tr>`).join('')}</tbody></table>` : vide('Disponible dans la version en ligne.');
+}
+
+/* ---------- navigation par onglets ---------- */
+function vue() {
+  const v = (location.hash || '#pilotage').slice(1);
+  const ok = ['pilotage', 'budget', 'petrole', 'sante'].includes(v) ? v : 'pilotage';
+  for (const s of document.querySelectorAll('.view')) s.classList.toggle('on', s.id === 'v-' + ok);
+  for (const a of document.querySelectorAll('nav.tabs a')) { if (a.dataset.v === ok) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); }
+  if (ok === 'pilotage' && carte) setTimeout(() => carte.invalidateSize(), 30);
+  window.dispatchEvent(new Event('resize'));
+}
+window.addEventListener('hashchange', vue);
+for (const b of document.querySelectorAll('.seg button')) b.onclick = () => {
+  depotActif = b.dataset.d;
+  if (recherche) { effacerRecherche(); return; }
+  for (const x of document.querySelectorAll('.seg button')) x.setAttribute('aria-pressed', x === b);
+  if (D) classement();
+};
+
+/* ---------- bouton mode clair / mode sombre (choix gardé dans ce navigateur) ---------- */
+function appliquerTheme(t) {
+  if (t === 'light' || t === 'dark') document.documentElement.dataset.mode = t;
+  const sombre = estSombre();
+  for (const b of document.querySelectorAll('.theme button')) b.setAttribute('aria-pressed', (b.dataset.m === 'dark') === sombre);
+  if (fond) fond.setUrl(urlFond());
+  if (D) classement();
+  window.dispatchEvent(new Event('resize'));
+}
+for (const b of document.querySelectorAll('.theme button')) b.onclick = () => { try { localStorage.setItem('carbuscope-theme', b.dataset.m); } catch (e) {} appliquerTheme(b.dataset.m); };
+let themeGarde = null; try { themeGarde = localStorage.getItem('carbuscope-theme'); } catch (e) {}
+appliquerTheme(themeGarde);
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => appliquerTheme());
+new MutationObserver(() => appliquerTheme()).observe(document.documentElement, {attributeFilter: ['data-theme']});
+
+async function charger() {
+  vue();
+  try {
+    if (window.DONNEES_APERCU) { D = window.DONNEES_APERCU; NOW = Date.parse(D.genere_utc); $('#previewNote').hidden = false; $('#previewNote').textContent = D.note_apercu || ''; }
+    else { const r = await fetch('/tableau-de-bord/donnees'); if (!r.ok) throw new Error(r.status); D = await r.json(); }
+    D.parametres = D.parametres || {};
+    if (D.parametres.client) $('#client').textContent = '· ' + D.parametres.client;
+    fraicheur(); pilotage(); budget(); petrole(); sante();
+    $('#gen').textContent = 'Calculé le ' + new Date(D.genere_utc).toLocaleString('fr-FR', {dateStyle: 'long', timeStyle: 'short'});
+  } catch (e) {
+    $('#fresh').innerHTML = '<span class="dot ko"></span><span>Données indisponibles</span>';
+    $('#recoTitre').textContent = 'Impossible de charger les données. Réessayez dans une minute.';
+  }
+}
+charger();
+}
+</script>
+</body>
+</html>

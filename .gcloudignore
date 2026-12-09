@@ -1,0 +1,18 @@
+# Fichiers qu'on n'envoie pas à Google Cloud Build
+.git/
+.gitignore
+.venv/
+venv/
+data/
+docs/
+exemples/
+tests/
+dbt/target/
+dbt/logs/
+api/
+__pycache__/
+*.pyc
+.env
+.pytest_cache/
+.ruff_cache/
+.coverage

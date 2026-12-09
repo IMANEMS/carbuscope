@@ -1,0 +1,3 @@
+code_source,libelle,type_acces,frequence,licence
+carburants,Prix des carburants – flux instantané,Flux ZIP/XML,10 minutes,Licence Ouverte Etalab 2.0
+eia_brent,EIA – prix spot du Brent,API JSON,Quotidienne (jours ouvrés),Domaine public (US)
